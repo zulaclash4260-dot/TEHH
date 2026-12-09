@@ -171,10 +171,10 @@ fi
 say "بررسی سلامت"
 ok=0
 for _ in $(seq 1 30); do
-  if "${compose[@]}" logs --tail=50 bot 2>/dev/null | grep -qE "is up|BOT_TOKEN تنظیم نشده"; then ok=1; break; fi
+  if "${compose[@]}" logs --tail=200 bot 2>/dev/null | grep -qE "is up|BOT_TOKEN تنظیم نشده"; then ok=1; break; fi
   sleep 2
 done
-if "${compose[@]}" logs --tail=100 bot 2>/dev/null | grep -q "BOT_TOKEN تنظیم نشده"; then
+if "${compose[@]}" logs --tail=200 bot 2>/dev/null | grep -q "BOT_TOKEN تنظیم نشده"; then
   die "ربات بالا نیامد: BOT_TOKEN خالی است."
 fi
 if [[ $ok -eq 1 ]]; then
@@ -185,7 +185,15 @@ if [[ $ok -eq 1 ]]; then
     say "ربات بالا آمد"
   fi
 else
-  say "ربات هنوز لاگ موفقیت نداده؛ با دستور «logs -f bot» تماشا کنید"
+  say "ربات لاگ موفقیت نداد؛ وضعیت و آخرین خطاها:"
+  "${compose[@]}" ps || true
+  bot_status="$("${compose[@]}" ps --format '{{.Status}}' bot 2>/dev/null || true)"
+  if [[ "$bot_status" == *Restarting* || "$bot_status" == *Exited* ]]; then
+    say "کانتینر ربات پایدار نیست (Status: ${bot_status:-نامشخص})"
+  fi
+  "${compose[@]}" logs --tail=25 bot 2>/dev/null || true
+  say "اگر «Network is unreachable» یا «Connection failed» دیدید، کانتینر به تلگرام نمی‌رسد:"
+  say "  DNS داکر (/etc/docker/daemon.json) و اجازهٔ خروج به 149.154.160.0/20 روی پورت 443 را بررسی کنید."
 fi
 
 port_base="$(env_get HTTP_PORT_BASE)"
@@ -205,13 +213,22 @@ if [[ $tls -eq 1 ]]; then
   وگرنه Traefik برای ربات‌های کاربران گواهی SSL نمی‌گیرد.
 EOF
 else
+  port_range="${port_base}:$((port_base + 100))/tcp"
+  if command -v ufw >/dev/null; then
+    fw_hint="ufw allow ${port_range}"
+  elif command -v firewall-cmd >/dev/null; then
+    fw_hint="firewall-cmd --permanent --add-port=${port_base}-$((port_base + 100))/tcp && firewall-cmd --reload"
+  else
+    fw_hint="iptables -I INPUT -p tcp --dport ${port_base}:$((port_base + 100)) -j ACCEPT
+    (برای ماندگاری: netfilter-persistent save — یا قانون معادل در nftables)"
+  fi
   cat <<EOF
 
   حالت بدون دامنه فعال است:
     ربات اصلی از طریق Telegram (polling) کار می‌کند و به پورت عمومی نیاز ندارد.
     هر ربات کاربر روی http://${ip}:PORT (از پورت ${port_base} به بالا) بالا می‌آید.
-  این پورت‌ها باید در فایروال باز باشند، مثلاً:
-    ufw allow ${port_base}:$((port_base + 100))/tcp
+  این پورت‌ها باید در فایروال باز شوند:
+    ${fw_hint}
     (در پنل‌های ابری هم Security Group / Firewall همین بازه را باز کند)
 EOF
 fi

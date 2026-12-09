@@ -60,6 +60,14 @@ services:
       network: host
     restart: unless-stopped
     logging: *logging
+    healthcheck:
+      # پروسهٔ زنده کافی نیست؛ ربات فقط وقتی سالم است که به تلگرام وصل شده باشد.
+      # فایل ضربان را حلقهٔ main هر ۳۰ ثانیه تازه می‌کند.
+      test: ["CMD-SHELL", "test -f /tmp/bot-ready && test $$(( $$(date +%s) - $$(stat -c %Y /tmp/bot-ready) )) -lt 180"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 90s
     env_file:
       - ../../.env
     environment:
