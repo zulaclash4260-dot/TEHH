@@ -25,7 +25,7 @@ class SimulatedRunner(BaseRunner):
             "bot_username": f"fx{spec.deployment_id}_bot",
             "domain": spec.domain,
             "http_port": spec.http_port,
-            "webhook": f"https://{spec.domain}/index.php",
+            "webhook": f"{spec.base_url}/index.php",
             **extra,
         }
         (spec.instance_dir / "simulated_state.json").write_text(
@@ -40,7 +40,7 @@ class SimulatedRunner(BaseRunner):
         self._write(spec, {"status": "running"})
         return DeployResult.success(
             bot_username=f"fx{spec.deployment_id}_bot",
-            webhook=f"https://{spec.domain}/index.php",
+            webhook=f"{spec.base_url}/index.php",
             message="شبیه‌سازی استقرار (DEPLOY_MODE=simulate)",
         )
 

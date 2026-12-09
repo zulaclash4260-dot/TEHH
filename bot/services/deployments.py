@@ -30,20 +30,10 @@ def _slug_for(user_id: int, index: int) -> str:
 
 def allocate(db: Session, user_id: int) -> dict[str, object]:
     """نام پروژه، دامنه و پورت یکتا برای استقرار جدید."""
-    count = db.scalar(
-        select(func.count(Deployment.id)).where(Deployment.user_id == user_id)
-    ) or 0
-    index = int(count) + 1
-    for attempt in range(0, 50):
-        slug = _slug_for(user_id, index + attempt)
-        domain = f"{slug}.{settings.platform_domain}"
-        project = f"fx{user_id}_{index + attempt}"
-        taken = db.scalar(select(Deployment.id).where(Deployment.project_name == project))
-        taken_domain = db.scalar(select(Deployment.id).where(Deployment.domain == domain))
-        if not taken and not taken_domain:
-            break
-    else:  # pragma: no cover - عملاً رخ نمی‌دهد
-        raise RuntimeError("ظرفیت تخصیص دامنه پر شده است")
+    if not settings.tls_enabled and not settings.public_ip:
+        raise RuntimeError(
+            "نه دامنه و نه IP تنظیم شده؛ PLATFORM_DOMAIN (دامنه) یا PLATFORM_IP (آی‌پی سرور) را در .env بگذارید"
+        )
 
     used_ports = {
         int(port)
@@ -54,9 +44,24 @@ def allocate(db: Session, user_id: int) -> dict[str, object]:
     while port in used_ports:
         port += 1
 
+    count = db.scalar(
+        select(func.count(Deployment.id)).where(Deployment.user_id == user_id)
+    ) or 0
+    index = int(count) + 1
+    for attempt in range(0, 50):
+        slug = _slug_for(user_id, index + attempt)
+        host = settings.bot_host(slug, port)
+        project = f"fx{user_id}_{index + attempt}"
+        taken = db.scalar(select(Deployment.id).where(Deployment.project_name == project))
+        taken_domain = db.scalar(select(Deployment.id).where(Deployment.domain == host))
+        if not taken and not taken_domain:
+            break
+    else:  # pragma: no cover - عملاً رخ نمی‌دهد
+        raise RuntimeError("ظرفیت تخصیص دامنه پر شده است")
+
     return {
         "project_name": project,
-        "domain": domain,
+        "domain": host,
         "http_port": port,
         "instance_dir": settings.deploy_root / project,
     }
@@ -93,6 +98,7 @@ def build_spec(dep: Deployment, order: Order) -> DeploySpec:
         repo_url=order.product.repo_url,
         template_dir=settings.faoxima_template_dir,
         traefik_network=settings.traefik_network,
+        tls=settings.tls_enabled,
     )
 
 
@@ -109,7 +115,7 @@ def deploy_sync(dep: Deployment, order: Order) -> tuple[bool, str, str | None]:
         return False, dep.last_error, spec.bot_token
 
     hook = webhook_info(spec.bot_token)
-    expected = f"https://{dep.domain}/index.php"
+    expected = f"{spec.base_url}/index.php"
     actual = str(hook.get("url") or "")
     if actual and actual != expected:
         dep.health = f"webhook mismatch: {actual[:120]}"

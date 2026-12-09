@@ -105,3 +105,68 @@ def test_build_spec_uses_decrypted_token(db):
     assert spec.owner_telegram_id == "123456789"
     assert spec.project_name == dep.project_name
     assert get_runner().name == "simulate"
+
+
+def test_ip_mode_without_domain_uses_ip_and_port(db, monkeypatch):
+    """بدون دامنه: آدرس ربات باید IP:PORT باشد و وب‌هوک روی http بسته شود."""
+    from dataclasses import replace
+
+    set_runner(SimulatedRunner())
+    ip_settings = replace(dep_service.settings, platform_domain="", platform_ip="203.0.113.10")
+    monkeypatch.setattr(dep_service, "settings", ip_settings)
+    assert ip_settings.tls_enabled is False
+    assert ip_settings.public_scheme == "http"
+
+    _user, _product, order = _setup(db, 777060)
+    dep = dep_service.create_deployment(db, order)
+    db.flush()
+    assert dep.domain == f"203.0.113.10:{dep.http_port}"
+
+    ok, message, _token = dep_service.deploy_sync(dep, order)
+    assert ok is True, message
+    state = json.loads((Path(dep.instance_dir) / "simulated_state.json").read_text(encoding="utf-8"))
+    assert state["webhook"] == f"http://{dep.domain}/index.php"
+
+
+def test_ip_given_as_platform_domain_is_detected_as_ip_mode():
+    """اگر کاربر IP را جای دامنه بگذارد، پلتفرم نباید دنبال SSL/زیردامنه برود."""
+    from dataclasses import replace
+
+    from bot.config import settings
+
+    ip_settings = replace(settings, platform_domain="203.0.113.10", platform_ip="")
+    assert ip_settings.tls_enabled is False
+    assert ip_settings.public_ip == "203.0.113.10"
+    assert ip_settings.public_url(ip_settings.bot_host("fx777061_1", 18001)) == "http://203.0.113.10:18001"
+
+    domain_settings = replace(settings, platform_domain="bots.example.com", platform_ip="")
+    assert domain_settings.tls_enabled is True
+    assert domain_settings.public_url(domain_settings.bot_host("fx777061_1", 18001)) == (
+        "https://fx777061_1.bots.example.com"
+    )
+
+
+def test_docker_override_in_ip_mode_publishes_port_instead_of_traefik(tmp_path):
+    from bot.config import settings
+    from bot.runner.base import DeploySpec
+    from bot.runner.docker_compose import DockerComposeRunner
+
+    runner = DockerComposeRunner(cache_root=tmp_path)
+    spec = DeploySpec(
+        deployment_id=1,
+        user_id=1,
+        project_name="fx777070_1",
+        instance_dir=tmp_path / "fx777070_1",
+        domain="203.0.113.10:18005",
+        http_port=18005,
+        bot_token="123456789:AAH-test-token-for-deployment-flow",
+        owner_telegram_id="123456789",
+        repo_url="https://github.com/Mmd-Amir/Faoxima.git",
+        tls=False,
+    )
+    assert spec.base_url == "http://203.0.113.10:18005"
+
+    override = runner._override_yaml(spec)
+    assert "18005:80" in override
+    assert "traefik" not in override
+    assert settings.tls_enabled is True  # تنظیمات تست دست‌نخورده می‌ماند

@@ -20,6 +20,12 @@ class DeploySpec:
     repo_url: str
     template_dir: str = ""
     traefik_network: str = "fxweb"
+    tls: bool = True
+
+    @property
+    def base_url(self) -> str:
+        """آدرس عمومی نمونه: با دامنه https، بدون دامنه http روی IP:PORT."""
+        return f"{'https' if self.tls else 'http'}://{self.domain}"
 
 
 @dataclass

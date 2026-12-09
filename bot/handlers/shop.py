@@ -258,10 +258,15 @@ def register(app: Client) -> None:
                 order.owner_telegram_id = text
                 order.status = OrderStatus.AWAITING_CONFIRM.value
                 masked = mask_token(decrypt(order.token_enc or ""))
+                address = (
+                    f"{order.bot_username}.{settings.platform_domain}"
+                    if settings.tls_enabled
+                    else f"{settings.public_ip} (پورت اختصاصی بعد از ساخت)"
+                )
                 body = texts.confirm(
                     order,
                     order.product,
-                    f"{order.bot_username}.{settings.platform_domain}",
+                    address,
                     order.bot_username or "",
                     order.bot_username or "",
                     masked,

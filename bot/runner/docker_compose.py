@@ -112,6 +112,7 @@ class DockerComposeRunner(BaseRunner):
         env = {
             "COMPOSE_PROJECT_NAME": spec.project_name,
             "DOMAIN": spec.domain,
+            "PUBLIC_SCHEME": "https" if spec.tls else "http",
             "URL_PATH": "",
             "HTTP_PORT": str(spec.http_port),
             "HTTPS_PORT": "443",
@@ -142,6 +143,16 @@ class DockerComposeRunner(BaseRunner):
         )
 
     def _override_yaml(self, spec: DeploySpec) -> str:
+        if not spec.tls:
+            return f"""# ساخته‌شده توسط پلتفرم ربات‌ساز — دستی ویرایش نکنید
+# حالت بدون دامنه: ربات روی پورت اختصاصی خودش با IP سرور بالا می‌آید
+services:
+  nginx:
+    ports: !reset ["{spec.http_port}:80"]
+    labels: !reset []
+  certbot:
+    profiles: ["tls"]
+"""
         router = spec.project_name.replace("_", "-")
         return f"""# ساخته‌شده توسط پلتفرم ربات‌ساز — دستی ویرایش نکنید
 services:

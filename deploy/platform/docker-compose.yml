@@ -10,6 +10,8 @@ x-logging: &logging
 services:
   traefik:
     image: traefik:v3.3
+    # فقط در حالت دامنه بالا می‌آید؛ با IP خالی (بدون دامنه) اجرا نمی‌شود.
+    profiles: ["domain"]
     restart: unless-stopped
     logging: *logging
     command:
@@ -19,7 +21,7 @@ services:
       - --entrypoints.web.address=:80
       - --entrypoints.websecure.address=:443
       - --entrypoints.web.http.redirections.entrypoint.to=websecure
-      - --certificatesresolvers.letsencrypt.acme.email=${ACME_EMAIL}
+      - --certificatesresolvers.letsencrypt.acme.email=${ACME_EMAIL:-admin@localhost}
       - --certificatesresolvers.letsencrypt.acme.storage=/letsencrypt/acme.json
       - --certificatesresolvers.letsencrypt.acme.httpchallenge.entrypoint=web
     ports:
@@ -60,14 +62,17 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://botsaz:${POSTGRES_PASSWORD}@db:5432/botsaz
       DEPLOY_MODE: docker
-      DEPLOY_ROOT: /srv/faoxima-bots
+      # مسیر داخل کانتینر باید عیناً همان مسیر میزبان باشد تا daemon میزبان
+      # بتواند فایل‌های استک هر کاربر را پیدا کند
+      DEPLOY_ROOT: ${DEPLOY_ROOT:-/srv/faoxima-bots}
       TRAEFIK_NETWORK: fxweb
     depends_on:
       db:
         condition: service_healthy
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
-      - faoxima-bots:/srv/faoxima-bots
+      # پوشهٔ ربات‌ها باید مسیر میزبان باشد، چون استک هر کاربر با داکرِ میزبان بالا می‌آید
+      - ${DEPLOY_ROOT:-/srv/faoxima-bots}:${DEPLOY_ROOT:-/srv/faoxima-bots}
     networks:
       - internal
       - fxweb
@@ -75,7 +80,6 @@ services:
 volumes:
   pgdata:
   traefik-certs:
-  faoxima-bots:
 
 networks:
   internal:

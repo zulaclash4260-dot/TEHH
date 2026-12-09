@@ -4,7 +4,7 @@
 
 - زبان: Python 3.12 + **Kurigram** (فریم‌ورک MTProto تلگرام)
 - دیتابیس: PostgreSQL (یا SQLite برای تست)
-- اجرای ربات‌های کاربران: Docker + Traefik (SSL خودکار Let's Encrypt)
+- اجرای ربات‌های کاربران: Docker + Traefik (SSL خودکار Let's Encrypt)، یا بدون دامنه با پورت اختصاصی روی IP سرور
 - رمزنگاری توکن‌ها: Fernet (کلید `SECRET_KEY`)
 
 ---
@@ -15,11 +15,13 @@
 | --- | --- |
 | سرور | Ubuntu 22.04 یا 24.04 (Debian 12 هم کار می‌کند) |
 | منابع | ۲ هسته / ۲ گیگ رم / ۲۰ گیگ دیسک (برای چند ربات) |
-| دامنه | یک دامنه که DNS آن به IP سرور اشاره کند |
+| دامنه | اختیاری. با دامنه SSL خودکار می‌گیرید؛ بدون دامنه هم با IP سرور کار می‌کند |
 | توکن ربات | از [@BotFather](https://t.me/BotFather) |
 | شناسه عددی | آیدی عددی خودت در تلگرام (از [@userinfobot](https://t.me/userinfobot)) |
 
 > دامنه و زیردامنه‌ها: هر ربات کاربر روی `SUBDOMAIN.PLATFORM_DOMAIN` بالا می‌آید. رکورد **A** دامنه و رکورد **A** با wildcard (`*.bots.example.com`) هر دو به IP سرور اشاره دهند.
+>
+> **دامنه ندارید؟** در `.env` مقدار `PLATFORM_DOMAIN` را خالی بگذارید و `PLATFORM_IP` را IP عمومی سرور بگذارید. در این حالت Traefik و SSL اجرا نمی‌شود و هر ربات کاربر روی `http://IP:PORT` (پورت‌های ۱۸۰۰۰ به بالا) بالا می‌آید.
 
 ---
 
@@ -34,7 +36,7 @@ git clone <آدرس-ریپو> /opt/botsaz && cd /opt/botsaz
 
 # ۲) فایل تنظیمات را بساز و پرش کن
 cp .env.example .env
-nano .env          # فقط BOT_TOKEN، OWNER_ID، PLATFORM_DOMAIN و SUPPORT_USERNAME را پر کن
+nano .env          # BOT_TOKEN و OWNER_ID را پر کن؛ PLATFORM_DOMAIN (دامنه) یا PLATFORM_IP (بدون دامنه)
 
 # ۳) نصب
 sudo bash deploy/install-vps.sh
@@ -42,16 +44,34 @@ sudo bash deploy/install-vps.sh
 
 اسکریپت خودش این کارها را انجام می‌دهد:
 
-1. بررسی روت بودن و وجود `.env`
+1. بررسی روت بودن، وجود `.env` و تشخیص حالت: دامنه یا فقط IP
 2. تولید `SECRET_KEY` (کلید رمزنگاری توکن) اگر خالی باشد
 3. تولید `POSTGRES_PASSWORD` تصادفی اگر خالی باشد
-4. تنظیم `ACME_EMAIL` از روی دامنه برای SSL
-5. گذاشتن `DEPLOY_MODE=docker` و `DEPLOY_ROOT=/srv/faoxima-bots`
+4. تنظیم `ACME_EMAIL` از روی دامنه برای SSL (فقط در حالت دامنه)
+5. گذاشتن `DEPLOY_MODE=docker`، `DEPLOY_ROOT=/srv/faoxima-bots` و `HTTP_PORT_BASE`
 6. نصب Docker اگر نصب نباشد
-7. ساخت شبکه `fxweb` و پوشه‌ی ربات‌ها
-8. بالا آوردن سه سرویس: `bot`، `db`، `traefik`
+7. ساخت شبکه `fxweb` و پوشه‌ی ربات‌ها، و لینک `deploy/platform/.env` به `.env` اصلی
+   (compose فایل `.env` را از پوشه‌ی خودش می‌خواند؛ بدون این لینک متغیرها خالی می‌مانند)
+8. بالا آوردن سرویس‌ها: `bot` و `db`، و در حالت دامنه `traefik` هم با `--profile domain`
 
 در پایان اگر `bot | ... bot @YourBot is up` را در لاگ دیدی، همه‌چیز درست است.
+
+### اگر دامنه نداری (فقط IP)
+
+**دلیل خطای `required variable POSTGRES_PASSWORD is missing a value`:** فایل `.env` در ریشه‌ی پروژه است ولی docker compose فایل `.env` را از پوشه‌ی همان فایل compose (`deploy/platform/`) می‌خواند. نسخه‌ی جدید اسکریپت با `--env-file .env` و ساخت لینک `deploy/platform/.env` این را حل می‌کند. اگر دستی compose بالا می‌آوری، همیشه `--env-file .env` را بگذار.
+
+با IP کار کردن:
+
+1. در `.env` مقدار `PLATFORM_DOMAIN` را خالی و `PLATFORM_IP` را IP عمومی سرور بگذار (اگر `PLATFORM_IP` خالی باشد، اسکریپت خودش تشخیص می‌دهد). اگر اشتباهاً IP را در `PLATFORM_DOMAIN` بگذاری، اسکریپت خودش به حالت IP می‌برد.
+2. `sudo bash deploy/install-vps.sh` را اجرا کن. Traefik و Let's Encrypt در این حالت اصلاً بالا نمی‌آیند.
+3. پورت‌های ربات‌ها را باز کن (پیش‌فرض از ۱۸۰۰۰ تا ۱۸۱۰۰):
+   ```bash
+   ufw allow 18000:18100/tcp
+   ```
+   در پنل ابری (Security Group / Firewall) هم همین بازه را باز کن، وگرنه تلگرام به وب‌هوک ربات کاربران نمی‌رسد.
+4. آدرس هر ربات بعد از ساخت، در پیام «ربات آماده شد» به شکل `http://IP:PORT` می‌آید و وب‌هوک هم روی همان ست می‌شود. دامنه نداری، پس SSL هم نداری (تلگرام برای وب‌هوک HTTP را می‌پذیرد).
+
+بعداً دامنه گرفتی؟ کافی است `PLATFORM_IP` را خالی و `PLATFORM_DOMAIN` را پر کنی و اسکریپت را دوباره اجرا کنی؛ ربات‌های موجود باید یک بار re-deploy شوند تا روی زیردامنه و https بیایند.
 
 ---
 
@@ -67,7 +87,8 @@ sudo bash deploy/install-vps.sh
 | `DEPLOY_MODE` | `docker` روی سرور، `simulate` برای تست بدون داکر |
 | `DEPLOY_ROOT` | مسیر نگه‌داری پوشه‌های ربات‌ها (`/srv/faoxima-bots`) |
 | `FAOXIMA_REPO` | ریپوی فاکسیما که برای هر کاربر کلون می‌شود |
-| `PLATFORM_DOMAIN` | دامنه‌ی اصلی؛ ربات‌ها روی زیردامنه‌ی آن سرو می‌شوند |
+| `PLATFORM_DOMAIN` | دامنه‌ی اصلی؛ ربات‌ها روی زیردامنه‌ی آن سرو می‌شوند. اگر دامنه ندارید خالی بگذارید |
+| `PLATFORM_IP` | IP عمومی سرور برای حالت بدون دامنه؛ خالی بگذارید تا اسکریپت خودش تشخیص دهد |
 | `TRAEFIK_NETWORK` | نام شبکه‌ی داکر مشترک (`fxweb`) |
 | `HTTP_PORT_BASE` | شروع پورت‌های داخلی هر استقرار (۱۸۰۰۰) |
 | `DEFAULT_TRIAL_DAYS` | طول دوره‌ی آزمایشی (۷ روز) |
@@ -83,25 +104,25 @@ sudo bash deploy/install-vps.sh
 cd /opt/botsaz
 
 # وضعیت سرویس‌ها
-docker compose -f deploy/platform/docker-compose.yml ps
+docker compose --env-file .env -f deploy/platform/docker-compose.yml ps
 
 # لاگ زنده‌ی ربات پلتفرم
-docker compose -f deploy/platform/docker-compose.yml logs -f bot
+docker compose --env-file .env -f deploy/platform/docker-compose.yml logs -f bot
 
 # ری‌استارت
-docker compose -f deploy/platform/docker-compose.yml restart bot
+docker compose --env-file .env -f deploy/platform/docker-compose.yml restart bot
 
 # آپدیت کد
 git pull
-docker compose -f deploy/platform/docker-compose.yml up -d --build
+docker compose --env-file .env -f deploy/platform/docker-compose.yml up -d --build
 
 # بکاپ دیتابیس
-docker compose -f deploy/platform/docker-compose.yml exec db \
+docker compose --env-file .env -f deploy/platform/docker-compose.yml exec db \
   pg_dump -U botsaz botsaz | gzip > ~/botsaz-$(date +%F).sql.gz
 
 # بازگردانی
 gunzip -c ~/botsaz-2026-01-01.sql.gz | \
-  docker compose -f deploy/platform/docker-compose.yml exec -T db psql -U botsaz -d botsaz
+  docker compose --env-file .env -f deploy/platform/docker-compose.yml exec -T db psql -U botsaz -d botsaz
 ```
 
 ---

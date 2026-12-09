@@ -2,6 +2,11 @@
 # نصب پلتفرم روی یک VPS اوبونتو/دبیان.
 #   sudo bash deploy/install-vps.sh
 # توکن و آیدی را در .env بگذارید؛ هیچ‌چیز به‌صورت آرگومان پاس نمی‌شود.
+#
+# دو حالت پشتیبانی می‌شود:
+#   ۱) دامنه دارد:  PLATFORM_DOMAIN=bots.example.com  (SSL خودکار با Traefik)
+#   ۲) دامنه ندارد: PLATFORM_DOMAIN خالی و PLATFORM_IP=1.2.3.4
+#      (هر ربات روی http://IP:PORT اختصاصی خودش بالا می‌آید)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -13,22 +18,65 @@ die() { printf '\033[1;31m✗ %s\033[0m\n' "$*" >&2; exit 1; }
 [[ $EUID -eq 0 ]] || die "این اسکریپت باید با sudo اجرا شود."
 command -v apt-get >/dev/null || die "فقط روی اوبونتو/دبیان تست شده است."
 
-[[ -f .env ]] || die "فایل .env پیدا نشد. از .env.example کپی و BOT_TOKEN/OWNER_ID/SECRET_KEY/PLATFORM_DOMAIN را پر کنید."
+[[ -f .env ]] || die "فایل .env پیدا نشد. از .env.example کپی و BOT_TOKEN/OWNER_ID را پر کنید؛ دامنه یا IP هم لازم است."
 
 env_get() { grep -E "^$1=" .env 2>/dev/null | head -1 | cut -d= -f2- || true; }
 env_set() {
-  if grep -qE "^$1=" .env; then
-    sed -i "s|^$1=.*|$1=$2|" .env
+  local key="$1" value="$2" escaped
+  escaped="${value//&/\\&}"
+  if grep -qE "^$key=" .env; then
+    sed -i "s|^$key=.*|$key=${escaped}|" .env
   else
-    printf '%s=%s\n' "$1" "$2" >> .env
+    printf '%s=%s\n' "$key" "$value" >> .env
   fi
+}
+
+is_ip() { [[ "$1" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; }
+
+detect_ip() {
+  local ip=""
+  ip="$(curl -fsS --max-time 6 https://api.ipify.org 2>/dev/null || true)"
+  if [[ -z "$ip" ]]; then
+    ip="$(hostname -I 2>/dev/null | awk '{print $1}')"
+  fi
+  printf '%s' "$ip"
 }
 
 say "بررسی تنظیمات"
 [[ -n "$(env_get BOT_TOKEN)" ]] || die "BOT_TOKEN در .env خالی است."
 [[ -n "$(env_get OWNER_ID)" ]] || die "OWNER_ID در .env خالی است."
+
 domain="$(env_get PLATFORM_DOMAIN)"
-[[ -n "$domain" && "$domain" != "example.com" ]] || die "PLATFORM_DOMAIN را در .env تنظیم کنید (مثلاً bots.example.com)."
+ip="$(env_get PLATFORM_IP)"
+
+# اگر به‌جای دامنه، IP در PLATFORM_DOMAIN گذاشته شده باشد، همان را به IP منتقل می‌کنیم
+if is_ip "$domain"; then
+  if [[ -z "$ip" ]]; then
+    env_set PLATFORM_IP "$domain"
+    ip="$domain"
+  fi
+  env_set PLATFORM_DOMAIN ""
+  domain=""
+fi
+if [[ "$domain" == "example.com" ]]; then
+  env_set PLATFORM_DOMAIN ""
+  domain=""
+fi
+
+tls=1
+if [[ -z "$domain" ]]; then
+  tls=0
+  if [[ -z "$ip" ]]; then
+    ip="$(detect_ip)"
+    is_ip "$ip" || die "PLATFORM_IP خالی است و IP سرور هم پیدا نشد؛ PLATFORM_IP را در .env بگذارید."
+    env_set PLATFORM_IP "$ip"
+    say "PLATFORM_IP روی $ip تنظیم شد"
+  fi
+  is_ip "$ip" || die "PLATFORM_IP باید یک آی‌پی معتبر باشد (مقدار فعلی: $ip)."
+  say "حالت بدون دامنه: ربات‌ها با http://${ip}:PORT سرو می‌شوند"
+else
+  say "حالت دامنه: https://<username>.${domain}"
+fi
 
 if [[ -z "$(env_get SECRET_KEY)" ]]; then
   env_set SECRET_KEY "$(openssl rand -hex 32)"
@@ -40,10 +88,13 @@ if [[ -z "$(env_get POSTGRES_PASSWORD)" || "$(env_get POSTGRES_PASSWORD)" == "ch
   say "POSTGRES_PASSWORD ساخته شد"
 fi
 
-[[ -n "$(env_get ACME_EMAIL)" ]] || env_set ACME_EMAIL "admin@${domain#*.}"
+if [[ $tls -eq 1 ]]; then
+  [[ -n "$(env_get ACME_EMAIL)" ]] || env_set ACME_EMAIL "admin@${domain#*.}"
+fi
 env_set DEPLOY_MODE docker
 [[ -n "$(env_get DEPLOY_ROOT)" ]] || env_set DEPLOY_ROOT /srv/faoxima-bots
 [[ -n "$(env_get TRAEFIK_NETWORK)" ]] || env_set TRAEFIK_NETWORK fxweb
+[[ -n "$(env_get HTTP_PORT_BASE)" ]] || env_set HTTP_PORT_BASE 18000
 chmod 600 .env
 
 say "نصب پیش‌نیازها"
@@ -60,12 +111,18 @@ docker compose version >/dev/null 2>&1 || die "Docker Compose v2 پیدا نشد
 say "آماده‌سازی شبکه و مسیرها"
 network="$(env_get TRAEFIK_NETWORK)"
 deploy_root="$(env_get DEPLOY_ROOT)"
-docker network inspect "$network" >/dev/null 2>&1 || docker network create "$network"
+docker network inspect "$network" >/dev/null 2>&1 || docker network create "$network" >/dev/null
 mkdir -p "$deploy_root"
+# compose فایل .env را از پوشهٔ خودِ compose می‌خواند؛ این لینک آن را به .env ریشه وصل می‌کند
+ln -sfn ../../.env deploy/platform/.env
 
 say "بالا آوردن سرویس‌ها"
-compose=(docker compose -f deploy/platform/docker-compose.yml)
-"${compose[@]}" up -d --build
+compose=(docker compose --env-file .env -f deploy/platform/docker-compose.yml)
+extra=()
+if [[ $tls -eq 1 ]]; then
+  extra=(--profile domain)
+fi
+"${compose[@]}" "${extra[@]}" up -d --build
 "${compose[@]}" ps
 
 say "بررسی سلامت"
@@ -77,16 +134,41 @@ done
 if "${compose[@]}" logs --tail=100 bot 2>/dev/null | grep -q "BOT_TOKEN تنظیم نشده"; then
   die "ربات بالا نیامد: BOT_TOKEN خالی است."
 fi
-[[ $ok -eq 1 ]] && say "ربات بالا آمد (@$(grep -o '@[A-Za-z0-9_]*_bot' <<<"$("${compose[@]}" logs --tail=200 bot 2>/dev/null)" | tail -1 | tr -d '@'))" \
-  || say "ربات هنوز لاگ موفقیت نداده؛ با دستور زیر تماشا کنید"
+if [[ $ok -eq 1 ]]; then
+  botname="$("${compose[@]}" logs --tail=200 bot 2>/dev/null | grep -o '@[A-Za-z0-9_]\{4,\}' | tail -1 | tr -d '@')"
+  if [[ -n "$botname" ]]; then
+    say "ربات بالا آمد (@$botname)"
+  else
+    say "ربات بالا آمد"
+  fi
+else
+  say "ربات هنوز لاگ موفقیت نداده؛ با دستور «logs -f bot» تماشا کنید"
+fi
+
+port_base="$(env_get HTTP_PORT_BASE)"
 
 cat <<EOF
 
 — نصب تمام شد.
-  لاگ:    docker compose -f deploy/platform/docker-compose.yml logs -f bot
-  ری‌استارت: docker compose -f deploy/platform/docker-compose.yml restart bot
-  آپدیت:  git pull && docker compose -f deploy/platform/docker-compose.yml up -d --build
+  لاگ:      docker compose --env-file .env -f deploy/platform/docker-compose.yml logs -f bot
+  ری‌استارت: docker compose --env-file .env -f deploy/platform/docker-compose.yml restart bot
+  آپدیت:    git pull && sudo bash deploy/install-vps.sh
+EOF
 
-  یادآوری DNS: رکورد A دامنه و رکورد A با wildcard (*.${domain}) به IP همین سرور اشاره کند،
+if [[ $tls -eq 1 ]]; then
+  cat <<EOF
+
+  یادآوری DNS: رکورد A دامنه و رکورد wildcard (*.${domain}) به IP همین سرور اشاره کند،
   وگرنه Traefik برای ربات‌های کاربران گواهی SSL نمی‌گیرد.
 EOF
+else
+  cat <<EOF
+
+  حالت بدون دامنه فعال است:
+    ربات اصلی از طریق Telegram (polling) کار می‌کند و به پورت عمومی نیاز ندارد.
+    هر ربات کاربر روی http://${ip}:PORT (از پورت ${port_base} به بالا) بالا می‌آید.
+  این پورت‌ها باید در فایروال باز باشند، مثلاً:
+    ufw allow ${port_base}:$((port_base + 100))/tcp
+    (در پنل‌های ابری هم Security Group / Firewall همین بازه را باز کند)
+EOF
+fi

@@ -119,7 +119,12 @@ try {
 }
 
 // --- وب‌هوک ---
-$webhookUrl = 'https://' . $domain . '/index.php';
+// دامنه دارد → https؛ فقط IP داریم → http روی همان IP:PORT
+$scheme = ac_env('PUBLIC_SCHEME');
+if ($scheme !== 'https' && $scheme !== 'http') {
+    $scheme = preg_match('/^\d{1,3}(\.\d{1,3}){3}(:\d+)?$/', $domain) ? 'http' : 'https';
+}
+$webhookUrl = $scheme . '://' . $domain . '/index.php';
 $secret = ac_env('WEBHOOK_SECRET');
 if ($secret === '') {
     $secret = bin2hex(random_bytes(24));

@@ -157,7 +157,7 @@ def confirm(
             f"{em('robot')} ربات: {bot_name} (@{bot_username})\n"
             f"{em('key')} توکن: <code>{token_masked}</code>\n"
             f"{em('user')} آیدی مدیر: <code>{order.owner_telegram_id}</code>\n"
-            f"{em('globe')} دامنه: <code>{domain}</code>"
+            f"{em('globe')} آدرس: <code>{domain}</code>"
             f"</blockquote>",
             "",
             "اگر درست است «تایید و ساخت» را بزن؛ اگر نه، «ویرایش».",
@@ -182,7 +182,7 @@ def deploy_done(dep: Deployment, bot_username: str | None) -> str:
     lines = [
         f"{em('check')} <b>ربات تو آماده است</b>",
         "",
-        f"{em('globe')} دامنه: <code>{dep.domain}</code>",
+        f"{em('globe')} آدرس: <code>{settings.public_url(dep.domain)}</code>",
         f"{em('chart')} وضعیت: <b>{status_fa(dep.status)}</b>",
     ]
     if bot_username:
@@ -247,7 +247,7 @@ def bot_card(dep: Deployment) -> str:
             f"{em('robot')} <b>ربات #{fa(dep.id)}</b>",
             "",
             f"{em('package')} محصول: {dep.product_slug}",
-            f"{em('globe')} دامنه: <code>{dep.domain}</code>",
+            f"{em('globe')} آدرس: <code>{settings.public_url(dep.domain)}</code>",
             f"{em('chart')} وضعیت: <b>{status_fa(dep.status)}</b>",
             f"{em('clock')} ساخته‌شده: {dt(dep.created_at)}",
         ]

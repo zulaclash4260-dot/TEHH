@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -32,6 +33,15 @@ def _list(name: str) -> list[int]:
     return out
 
 
+def is_ip_literal(value: str) -> bool:
+    """آیا مقدار یک IP است (پس دامنه‌ی واقعی نیست و SSL نمی‌شود)؟"""
+    try:
+        ipaddress.ip_address(value)
+    except ValueError:
+        return False
+    return True
+
+
 @dataclass(frozen=True)
 class Settings:
     bot_token: str = os.getenv("BOT_TOKEN", "").strip()
@@ -48,7 +58,8 @@ class Settings:
         "FAOXIMA_REPO", "https://github.com/Mmd-Amir/Faoxima.git"
     ).strip()
     faoxima_template_dir: str = os.getenv("FAOXIMA_TEMPLATE_DIR", "").strip()
-    platform_domain: str = os.getenv("PLATFORM_DOMAIN", "example.com").strip()
+    platform_domain: str = os.getenv("PLATFORM_DOMAIN", "").strip()
+    platform_ip: str = os.getenv("PLATFORM_IP", "").strip()
     traefik_network: str = os.getenv("TRAEFIK_NETWORK", "fxweb").strip()
     http_port_base: int = _int("HTTP_PORT_BASE", 18000)
 
@@ -63,6 +74,32 @@ class Settings:
 
     def is_owner(self, user_id: int | None) -> bool:
         return user_id is not None and user_id in self.owner_ids
+
+    @property
+    def tls_enabled(self) -> bool:
+        """دامنه‌ی واقعی هست؟ فقط در این حالت Traefik و SSL معنا دارد."""
+        domain = self.platform_domain
+        return bool(domain) and domain != "example.com" and not is_ip_literal(domain)
+
+    @property
+    def public_ip(self) -> str:
+        """IP عمومی سرور؛ اگر کاربر اشتباهاً IP را در PLATFORM_DOMAIN گذاشته باشد هم برداشته می‌شود."""
+        if self.platform_ip:
+            return self.platform_ip
+        return self.platform_domain if is_ip_literal(self.platform_domain) else ""
+
+    @property
+    def public_scheme(self) -> str:
+        return "https" if self.tls_enabled else "http"
+
+    def bot_host(self, slug: str, port: int) -> str:
+        """آدرس میزبان هر ربات: زیردامنه در حالت دامنه، IP:PORT در حالت IP."""
+        if self.tls_enabled:
+            return f"{slug}.{self.platform_domain}"
+        return f"{self.public_ip}:{port}"
+
+    def public_url(self, host: str) -> str:
+        return f"{self.public_scheme}://{host}"
 
 
 settings = Settings()
