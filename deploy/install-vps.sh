@@ -15,7 +15,7 @@ command -v apt-get >/dev/null || die "فقط روی اوبونتو/دبیان ت
 
 [[ -f .env ]] || die "فایل .env پیدا نشد. از .env.example کپی و BOT_TOKEN/OWNER_ID/SECRET_KEY/PLATFORM_DOMAIN را پر کنید."
 
-env_get() { grep -E "^$1=" .env | head -1 | cut -d= -f2- || true; }
+env_get() { grep -E "^$1=" .env 2>/dev/null | head -1 | cut -d= -f2- || true; }
 env_set() {
   if grep -qE "^$1=" .env; then
     sed -i "s|^$1=.*|$1=$2|" .env
