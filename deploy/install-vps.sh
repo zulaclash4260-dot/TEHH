@@ -108,6 +108,38 @@ if ! command -v docker >/dev/null; then
 fi
 docker compose version >/dev/null 2>&1 || die "Docker Compose v2 پیدا نشد."
 
+say "رفع DNS داکر (در صورت نیاز)"
+# روی بعضی VPSها /etc/resolv.conf به استاب محلی systemd-resolved (127.0.0.53)
+# اشاره میکند که از درون کانتینرهای بیلد در دسترس نیست و بیلد با
+# «Temporary failure resolving 'deb.debian.org'» شکست میخورد.
+if ! getent hosts deb.debian.org >/dev/null 2>&1; then
+  if grep -qE 'nameserver[[:space:]]+127\.' /etc/resolv.conf; then
+    [[ -f /etc/resolv.conf.fxbackup ]] || cp /etc/resolv.conf /etc/resolv.conf.fxbackup
+    printf 'nameserver 8.8.8.8\nnameserver 1.1.1.1\n' > /etc/resolv.conf
+    say "resolv.conf اصلاح شد (بکاپ: /etc/resolv.conf.fxbackup)"
+  fi
+fi
+# DNS مستقیم برای داکر؛ هم بیلدها و هم ربات‌های کاربران از آن استفاده میکنند
+daemon_json=/etc/docker/daemon.json
+if [[ ! -f $daemon_json ]]; then
+  printf '{\n  "dns": ["8.8.8.8", "1.1.1.1"]\n}\n' > "$daemon_json"
+  systemctl restart docker 2>/dev/null || service docker restart || true
+  say "daemon.json با DNS عمومی ساخته شد و داکر ری‌استارت شد"
+elif ! grep -q '"dns"' "$daemon_json"; then
+  if command -v python3 >/dev/null; then
+    python3 - "$daemon_json" <<'PY'
+import json, sys
+p = sys.argv[1]
+with open(p) as f: d = json.load(f)
+d["dns"] = ["8.8.8.8", "1.1.1.1"]
+with open(p, "w") as f: json.dump(d, f, indent=2)
+PY
+    systemctl restart docker 2>/dev/null || service docker restart || true
+    say "dns به daemon.json اضافه شد و داکر ری‌استارت شد"
+  fi
+fi
+getent hosts deb.debian.org >/dev/null 2>&1 || die "DNS سرور کار نمیکند؛ رزولور سرور را بررسی کنید (nameserver 8.8.8.8 در /etc/resolv.conf)."
+
 say "آماده‌سازی شبکه و مسیرها"
 network="$(env_get TRAEFIK_NETWORK)"
 deploy_root="$(env_get DEPLOY_ROOT)"

@@ -55,6 +55,9 @@ services:
     build:
       context: ../..
       dockerfile: deploy/platform/Dockerfile
+      # بیلد روی شبکهٔ میزبان تا از DNS خودِ سرور استفاده کند
+      # (حالت پیش‌فرض روی بعضی VPSها درون بیلد «Temporary failure resolving» میدهد)
+      network: host
     restart: unless-stopped
     logging: *logging
     env_file:
