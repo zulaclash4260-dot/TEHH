@@ -1,0 +1,39 @@
+# کانفیگ nginx هر نمونهٔ فاکسیما؛ پشت Traefik اجرا می‌شود.
+server {
+    listen 80;
+    server_name __DOMAIN__;
+    server_tokens off;
+    root /var/www/faoxima;
+    index index.php;
+
+    client_max_body_size 116M;
+    keepalive_timeout 65s;
+    gzip on;
+    gzip_types application/json text/plain text/css application/javascript;
+
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Referrer-Policy "no-referrer" always;
+
+    location ~ /\.(?!well-known).* {
+        deny all;
+        return 404;
+    }
+
+    location / {
+        try_files $uri $uri/ /index.php?$query_string;
+    }
+
+    location ~ \.php$ {
+        include fastcgi_params;
+        fastcgi_param SCRIPT_FILENAME /var/www/faoxima$fastcgi_script_name;
+        fastcgi_param DOCUMENT_ROOT /var/www/faoxima;
+        fastcgi_pass app:9000;
+        fastcgi_read_timeout 300s;
+    }
+
+    location ~* \.(?:css|js|jpg|jpeg|png|gif|ico|svg|woff2?)$ {
+        expires 7d;
+        access_log off;
+        try_files $uri =404;
+    }
+}
