@@ -114,7 +114,14 @@ say "رفع DNS داکر (در صورت نیاز)"
 # «Temporary failure resolving 'deb.debian.org'» شکست میخورد.
 if ! getent hosts deb.debian.org >/dev/null 2>&1; then
   if grep -qE 'nameserver[[:space:]]+127\.' /etc/resolv.conf; then
-    [[ -f /etc/resolv.conf.fxbackup ]] || cp /etc/resolv.conf /etc/resolv.conf.fxbackup
+    # اگر resolv.conf سیم‌لینک استاب systemd-resolved است، با نوشتن روی آن بازنویسی می‌شود؛
+    # پس اول بکاپ می‌گیریم و سیم‌لینک را برمی‌داریم.
+    if [[ -f /etc/resolv.conf.fxbackup ]]; then :; elif [[ -L /etc/resolv.conf ]]; then
+      cp "$(readlink -f /etc/resolv.conf)" /etc/resolv.conf.fxbackup 2>/dev/null || true
+      rm -f /etc/resolv.conf
+    else
+      cp /etc/resolv.conf /etc/resolv.conf.fxbackup
+    fi
     printf 'nameserver 8.8.8.8\nnameserver 1.1.1.1\n' > /etc/resolv.conf
     say "resolv.conf اصلاح شد (بکاپ: /etc/resolv.conf.fxbackup)"
   fi
@@ -154,7 +161,11 @@ extra=()
 if [[ $tls -eq 1 ]]; then
   extra=(--profile domain)
 fi
-"${compose[@]}" "${extra[@]}" up -d --build
+"${compose[@]}" "${extra[@]}" up -d --build || {
+  say "بیلد/بالا آوردن شکست خورد؛ تلاش دوباره با پاک‌سازی کش بیلد"
+  "${compose[@]}" "${extra[@]}" build --no-cache bot || die "بیلد ایمیج شکست خورد. اگر خطای «Temporary failure resolving» بود، DNS سرور را بررسی کنید (بکاپ: /etc/resolv.conf.fxbackup)."
+  "${compose[@]}" "${extra[@]}" up -d
+}
 "${compose[@]}" ps
 
 say "بررسی سلامت"
