@@ -167,7 +167,7 @@ deploy/
   platform/          Dockerfile و docker-compose پلتفرم
   faoxima/           autoconfig.php و nginx برای ربات‌های کاربران
   install-vps.sh     نصب یک‌دستوری
-skills/              اسکیل‌های طراحی/انتی‌اسلاپ
+skills/              (اختیاری) اسکیل‌های طراحی/انتی‌اسلاپ — همراه این ریپو آپلود نشده‌اند
 tests/               تست‌های pytest
 ```
 
