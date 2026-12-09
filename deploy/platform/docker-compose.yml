@@ -1,0 +1,84 @@
+# پلتفرم ربات‌ساز: ربات + دیتابیس + Traefik برای دامنه‌های کاربران
+name: botsaz
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  traefik:
+    image: traefik:v3.3
+    restart: unless-stopped
+    logging: *logging
+    command:
+      - --providers.docker=true
+      - --providers.docker.network=fxweb
+      - --providers.docker.exposedbydefault=false
+      - --entrypoints.web.address=:80
+      - --entrypoints.websecure.address=:443
+      - --entrypoints.web.http.redirections.entrypoint.to=websecure
+      - --certificatesresolvers.letsencrypt.acme.email=${ACME_EMAIL}
+      - --certificatesresolvers.letsencrypt.acme.storage=/letsencrypt/acme.json
+      - --certificatesresolvers.letsencrypt.acme.httpchallenge.entrypoint=web
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - traefik-certs:/letsencrypt
+    networks:
+      - fxweb
+
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      POSTGRES_DB: botsaz
+      POSTGRES_USER: botsaz
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U botsaz -d botsaz"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - internal
+
+  bot:
+    build:
+      context: ../..
+      dockerfile: deploy/platform/Dockerfile
+    restart: unless-stopped
+    logging: *logging
+    env_file:
+      - ../../.env
+    environment:
+      DATABASE_URL: postgresql+psycopg://botsaz:${POSTGRES_PASSWORD}@db:5432/botsaz
+      DEPLOY_MODE: docker
+      DEPLOY_ROOT: /srv/faoxima-bots
+      TRAEFIK_NETWORK: fxweb
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - faoxima-bots:/srv/faoxima-bots
+    networks:
+      - internal
+      - fxweb
+
+volumes:
+  pgdata:
+  traefik-certs:
+  faoxima-bots:
+
+networks:
+  internal:
+  fxweb:
+    name: fxweb
+    external: true
